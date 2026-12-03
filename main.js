@@ -15,10 +15,10 @@
 // ✅ ЕДИНСТВЕННЫЙ источник DPR
 window._DPR = (() => {
   const raw = window.devicePixelRatio || 1;
-  const isLowEnd = (navigator.hardwareConcurrency || 2) <= 2;
+  const isLowEnd = (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 2) ||
+    (navigator.deviceMemory > 0 && navigator.deviceMemory <= 2);
   
   if (isLowEnd) return 1.0;
-  if (/Mobile/i.test(navigator.userAgent)) return Math.min(1.5, raw);
   return Math.min(2.0, raw);
 })();
 
@@ -1092,10 +1092,11 @@ function tryResumeBackgroundMusic(sound, registry, musicMuted) {
 
 // ✅ FIX #1: Определяем класс устройства
 const getDeviceClass = () => {
-  const hardwareConcurrency = navigator.hardwareConcurrency || 2;
-  const deviceMemory = navigator.deviceMemory || 2;
+  const hardwareConcurrency = navigator.hardwareConcurrency || 0;
+  const deviceMemory = navigator.deviceMemory || 0;
   
-  const isLowEnd = hardwareConcurrency <= 2 || deviceMemory <= 2;
+  const isLowEnd = (hardwareConcurrency > 0 && hardwareConcurrency <= 2) ||
+    (deviceMemory > 0 && deviceMemory <= 2);
   
   return {
     isLowEnd: isLowEnd,
@@ -1114,7 +1115,7 @@ const getOptimalDPR = () => {
   }
   
   if (isMobile) {
-    return Math.min(1.5, rawDPR); // Мобильные: 1.5x максимум
+    return window._DPR;
   }
   
   return Math.min(2.0, rawDPR); // Десктоп: 2x максимум
@@ -1160,6 +1161,22 @@ gameConfig.callbacks = {
   },
   
   postBoot: (game) => {
+    const fitViewport = () => {
+      const width = Math.max(1, document.documentElement.clientWidth || window.innerWidth);
+      const height = Math.max(1, window.innerHeight);
+      if (game.scale.width !== width || game.scale.height !== height) game.scale.resize(width, height);
+      game.canvas.style.marginLeft = '0px';
+      game.canvas.style.marginTop = '0px';
+      game.canvas.style.width = width + 'px';
+      game.canvas.style.height = height + 'px';
+      for (const scene of game.scene.getScenes(true)) {
+        scene.cameras.main.setSize(width, height);
+      }
+    };
+    window.addEventListener('resize', fitViewport);
+    game.events.once('destroy', () => window.removeEventListener('resize', fitViewport));
+    fitViewport();
+
     // Resize handler (без изменений)
     let resizeTimeout;
     game.scale.on('resize', () => {

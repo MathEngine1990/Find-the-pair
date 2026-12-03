@@ -123,8 +123,7 @@ html, body {
        (min-resolution: 2dppx) {
   canvas {
     /* Оптимизация для Retina */
-    image-rendering: -webkit-optimize-contrast !important;
-    image-rendering: crisp-edges !important;
+    image-rendering: auto !important;
     
     /* Сглаживание текста */
     text-rendering: optimizeLegibility !important;
@@ -149,8 +148,7 @@ html, body {
 @media (min-width: 3840px), (min-height: 2160px) {
   canvas {
     /* Максимальное качество для 4K */
-    image-rendering: high-quality !important;
-    image-rendering: -webkit-optimize-contrast !important;
+    image-rendering: auto !important;
   }
 }
 

@@ -25,6 +25,7 @@ window.PreloadScene = class PreloadScene extends Phaser.Scene {
     // Логотип/заголовок
     // ✅ Везде используем BoldPixels
     this.titleText = this.add.text(width / 2, height / 2 - 100, 'Найди пару', {
+      resolution: Math.min(3, Math.max(2, window.devicePixelRatio || 1)),
       fontFamily: 'BoldPixels, "Courier New", monospace',
       fontSize: '48px',
       color: '#4ECDC4',
@@ -46,6 +47,7 @@ this.subtitleText = this.add.text(
   height / 2 - 50,
   subtitleTextValue,
   {
+    resolution: Math.min(3, Math.max(2, window.devicePixelRatio || 1)),
     fontFamily: 'Arial, sans-serif',
     fontSize: '18px',
     color: '#E8E1C9',
@@ -58,6 +60,7 @@ this.subtitleText = this.add.text(
     if (this.vkUserData) {
       const userName = this.vkUserData.first_name || 'Игрок';
       this.welcomeText = this.add.text(width / 2, height / 2 - 20, `Привет, ${userName}! 👋`, {
+        resolution: Math.min(3, Math.max(2, window.devicePixelRatio || 1)),
         fontFamily: 'Arial, sans-serif',
         fontSize: '16px',
         color: '#F39C12'
@@ -334,6 +337,7 @@ loadCustomFont() {
       height - 50,
       '⚠️ Кастомный шрифт не загружен',
       {
+        resolution: Math.min(3, Math.max(2, window.devicePixelRatio || 1)),
         fontFamily: 'Arial, sans-serif',
         fontSize: '14px',
         color: '#F39C12',

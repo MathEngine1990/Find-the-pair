@@ -351,6 +351,7 @@ const icon = this.add.text(
   {
     fontSize: iconFontSize + 'px',
     // важное: задаём emoji-шрифты, чтобы метрики были стабильнее
+    resolution: Math.min(3, Math.max(2, window.devicePixelRatio || 1)),
     fontFamily: 'Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, Arial, sans-serif'
   }
 ).setOrigin(0.5);
@@ -411,6 +412,7 @@ const descText = this.textManager.createText(
         statusY,
         unlocked ? 'Получено' : 'Не получено',
         {
+          resolution: Math.min(3, Math.max(2, window.devicePixelRatio || 1)),
           fontFamily: 'Arial, sans-serif',
           fontSize: Math.round(itemHeight * (isMobile ? 0.18 : 0.24)) + 'px',
           color: unlocked ? '#27AE60' : '#7F8C8D',

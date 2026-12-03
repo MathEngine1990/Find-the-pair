@@ -7,7 +7,7 @@ vm.runInNewContext(fs.readFileSync('scenes/GameScene.js', 'utf8'), context);
 function setup(keys = ['a', 'b']) {
   const scene = Object.create(context.window.GameScene.prototype);
   const queue = [], timers = [];
-  scene.tweens = { add: config => queue.push(config) };
+  scene.tweens = { add: config => { queue.push(config); return config; } };
   scene.time = { delayedCall: (delay, callback) => timers.push(callback) };
   scene.textures = { exists: () => true };
   scene.gameState = {};
@@ -57,11 +57,11 @@ test('memorization enables input and timer only after every flip finishes', () =
   assert.equal(scene.canClick,false); assert.equal(scene.timerStarted,undefined);
   drain(); assert.equal(scene.canClick,true); assert.equal(scene.timerStarted,true);
 });
-test('mismatch stays locked until both closing animations finish', () => {
+test('mismatch keeps only its own cards busy while other input stays enabled', () => {
   const {scene, timers, step, drain}=setup(); scene.opened=[...scene.cards];
   scene.cards.forEach(c=>c.setData('opened',true)); scene.checkPair();
-  assert.equal(scene.gameMetrics.errors,1); assert.equal(scene.canClick,false);
-  timers.shift()(); step(); step(); step(); assert.equal(scene.canClick,false);
+  assert.equal(scene.gameMetrics.errors,1); assert.equal(scene.canClick,true);
+  timers.shift()(); step(); step(); step(); assert.equal(scene.canClick,true);
   drain(); assert.equal(scene.canClick,true); assert.equal(scene.opened.length,0);
   assert.ok(scene.cards.every(c=>!c.getData('opened') && c.displayWidth===80));
 });
@@ -73,6 +73,35 @@ test('matched pair still completes the level', () => {
   const {scene, drain}=setup(['a','a']); scene.opened=[...scene.cards]; scene.checkPair();
   drain(); assert.equal(scene.won,true); assert.equal(scene.gameMetrics.errors,0);
   assert.ok(scene.cards.every(c=>c.getData('matched') && !c.interactive));
+});
+
+test('two distinct rapid taps start flipping together and count as one attempt', () => {
+  const {scene, drain, queue}=setup(['a','a']);
+  scene.onCardClick(scene.cards[0]); scene.onCardClick(scene.cards[1]);
+  assert.equal(scene.opened.length,0);
+  assert.equal(queue.length,2);
+  assert.equal(scene.gameMetrics.attempts,0);
+  drain(); assert.equal(scene.gameMetrics.attempts,1); assert.equal(scene.won,true);
+});
+
+test('four rapid taps open two independent pairs immediately', () => {
+  const {scene, drain, timers}=setup(['a','b','c','c']);
+  scene.cards.forEach(card=>scene.onCardClick(card));
+  scene.onCardClick(scene.cards[2]);
+  assert.ok(scene.cards.every(card => card.getData('isAnimating')));
+  drain(); assert.equal(scene.gameMetrics.errors,1);
+  timers.shift()(); drain();
+  assert.equal(scene.gameMetrics.attempts,2);
+  assert.equal(scene.gameMetrics.errors,1);
+  assert.ok(scene.cards.slice(2).every(card=>card.getData('matched')));
+  assert.equal(scene.opened.length,0);
+});
+
+test('memorization never buffers taps', () => {
+  const {scene}=setup(); scene.canClick=false;
+  scene.onCardClick(scene.cards[0]);
+  assert.equal(scene.opened.length,0);
+  assert.equal(scene._tapQueue,undefined);
 });
 test('destroyed card cannot trigger flip completion', () => {
   const {scene, drain}=setup(); let completed=false;
@@ -93,3 +122,39 @@ test('button motion interrupts old tween and preserves custom base scale', () =>
   assert.equal(tweens.at(-1).scaleX,2); assert.equal(tweens.at(-1).scaleY,3);
   cont.emit('destroy'); assert.equal(stopped,3);
 });
+
+ test('fast taps accelerate an existing flip; a later quiet tap uses normal speed', () => {
+  const {scene, queue}=setup(['a','b','c']);
+  scene.onCardClick(scene.cards[0]);
+  assert.equal(queue[0].timeScale,1);
+  scene.onCardClick(scene.cards[1]);
+  assert.equal(queue[0].timeScale,2.5);
+  assert.equal(queue[1].timeScale,2.5);
+  scene._lastCardTapAt=Date.now()-1000;
+  scene.onCardClick(scene.cards[2]);
+  assert.equal(queue[2].timeScale,1);
+ });
+
+ test('closing an older mismatch never clears a newly selected card', () => {
+  const {scene, drain, timers}=setup(['a','b','c']);
+  scene.onCardClick(scene.cards[0]); scene.onCardClick(scene.cards[1]);
+  drain(); scene.onCardClick(scene.cards[2]); drain();
+  timers.shift()(); drain();
+  assert.equal(scene.opened.length,1);
+  assert.equal(scene.opened[0],scene.cards[2]);
+  assert.equal(scene.cards[2].getData('opened'),true);
+ });
+
+ test('every button theme leaves separate room for stars, stats and the next row', () => {
+  for (const [w,h] of [[110,110],[130,145],[360,210],[210,95]]) {
+    for (const [sw,sh] of [[679,378],[302,130]]) {
+      const m=context.window.getLevelTileMetrics(w,h,sw,sh);
+      assert.ok(m.width<=sw && m.width<=w*0.88);
+      assert.ok(Math.abs(m.width/m.height-sw/sh)<0.001);
+      assert.ok(m.height+m.footer+9<=h);
+      const starsBottom=m.height/2+m.gap+m.starSize;
+      const statsTop=m.height/2+m.gap*2+m.starSize;
+      assert.ok(statsTop>starsBottom);
+    }
+  }
+ });

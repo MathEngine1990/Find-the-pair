@@ -176,7 +176,7 @@ if (await this.ensureValidThemeConfig()) {
 
   // 7️⃣ Разблокируем resize и подписки
   this._isInitializing = false;
-  this.game.events.on('debounced-resize', this.handleResize, this);
+  // Active scene resize is dispatched centrally by main.js.
   this.events.once('shutdown', this.cleanup, this);
 }
 
@@ -726,549 +726,126 @@ if (cached && cached.ts && (Date.now() - cached.ts) < 30 * 1000) {
 
 
 async showThemeSelector(selectedOverride = null) {
+  if (this._themeSelectorOpen) return;
+  this._themeSelectorOpen = true;
+  let packs;
+  try { packs = await this.detectThemePacks(); }
+  catch (error) { this._themeSelectorOpen = false; console.error(error); return; }
+  if (!this.scene.isActive()) { this._themeSelectorOpen = false; return; }
   const { W, H } = this.getSceneWH();
-  const current = this.getThemeConfig();
-
-    // ✅ локально для этого окна (не зависит от drawMenu)
-  const isMobile =
-    W < 768 || H < 600 ||
-    /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
-
-
-//try { localStorage.removeItem('findpair_theme_packs_cache_v1'); } catch {}
-
-
-  const packs = await this.detectThemePacks();
-
-  const requiredKeys = ['back', 'bg', 'cards', 'button'];
-const hasAll = requiredKeys.every(k => (packs[k] && packs[k].length > 0));
-
-
-  let selected = selectedOverride ? { ...selectedOverride } : { ...current };
-
-  const overlay = this.add.graphics()
-    .fillStyle(0x000000, 0.85)
-    .fillRect(0, 0, W, H)
-    .setDepth(3000)
-    .setInteractive();
-
-    // ✅ Ловим клики, чтобы не прокликивалось меню под модалкой
-const clickBlocker = this.add.zone(W / 2, H / 2, W, H)
-  .setOrigin(0.5)
-  .setScrollFactor(0)
-  .setDepth(overlay.depth + 1)      // или просто 2999, главное — выше меню
-  .setInteractive({ useHandCursor: false });
-
-clickBlocker.on('pointerdown', () => {
-  // ничего не делаем — просто блокируем "сквозной" клик
-});
-
-
-const modalW = Math.min(W * 0.9, 520);
-const modalH = Math.min(H * 0.85, 620);
-
-// overlay должен быть НИЖЕ фоновой картинки модалки
-overlay.setDepth(2998);
-
-const bgPreviewImage = this.add.image(W / 2, H / 2, 'bg_menu')
-  .setDepth(2999)
-  .setDisplaySize(modalW, modalH)
-  .setOrigin(0.5);
-
-
-
-
-  const rowButtons = {}; // key -> array of buttons
-
-
-const modal = this.add.graphics()
-  .fillStyle(0x2C3E50, 0.05)
-  .fillRect(W/2 - modalW/2, H/2 - modalH/2, modalW, modalH)
-  .lineStyle(3, 0xF2DC9B, 0.9)
-  .strokeRect(W/2 - modalW/2, H/2 - modalH/2, modalW, modalH)
-  .setDepth(3001);
-
-
-  const title = this.add.text(W/2, H/2 - modalH/2 + 26, '🎨 Оформление', {
-    fontFamily: 'BoldPixels, Arial',
-    fontSize: '20px',
-    color: '#F2DC9B',
-    fontStyle: 'bold'
-  }).setOrigin(0.5).setDepth(3002);
-
-  const content = this.add.container(W/2, H/2).setDepth(3002);
-
-// ✅ Колонки окна (авто-раскладка, чтобы всё помещалось)
-const leftColX = -modalW/2 + 40; // подписи слева
-
-// размеры кнопок опций
-const optW  = isMobile ? 42 : 46;
-const optH  = isMobile ? 42 : 34;
-const stepX = isMobile ? 52 : 60;
-
-// ширина "колонки" под подписи + отступ до кнопок
-const labelColW = isMobile ? 135 : 165;
-
-// X старта кнопок (центры кнопок)
-const rowsBtnX = -modalW/2 + labelColW;
-
-// сколько кнопок максимум в ряду
-const maxOptions = Math.max(
-  ...(['back','bg','cards','button'].map(k => (packs[k] || []).length)),
-  1
-);
-
-// правая граница модалки (в координатах content, т.е. относительно центра модалки)
-const modalRight = (modalW / 2);
-const modalLeft  = -(modalW / 2);
-
-// где заканчиваются кнопки опций (ПРАВАЯ граница последней кнопки)
-const buttonsRightEdge = rowsBtnX + (maxOptions - 1) * stepX + optW / 2;
-
-// отступ между кнопками и превью + отступ от правого края модалки
-const gapToPreview   = isMobile ? 14 : 18;
-const rightPadding   = isMobile ? 16 : 20;
-
-// желаемый размер превью, но будем зажимать по месту
-const desiredPreviewW = isMobile ? 210 : 240;
-const desiredPreviewH = isMobile ? 320 : 360;
-
-// доступная ширина под превью между кнопками и правым краем
-const availablePreviewW = (modalRight - rightPadding) - (buttonsRightEdge + gapToPreview);
-
-// финальная ширина превью (не меньше 140, но не больше доступного/желаемого)
-const previewW = Math.max(140, Math.min(desiredPreviewW, availablePreviewW));
-const previewH = desiredPreviewH;
-
-// X превью: сразу после кнопок, но НЕ вылезаем за правый край
-let rightColX = buttonsRightEdge + gapToPreview + previewW / 2;
-rightColX = Math.min(rightColX, modalRight - rightPadding - previewW / 2);
-
-// Y превью: центрируем между заголовком и нижними кнопками
-const topSafe    = -modalH/2 + (isMobile ? 120 : 115);
-const bottomSafe =  modalH/2 - (isMobile ? 165 : 160);
-const previewTopY = (topSafe + bottomSafe) / 2;
-
-
-
-// контейнер превью
-const previewBox = this.add.container(rightColX, previewTopY);
-content.add(previewBox);
-
-// рамка (по желанию — можно убрать, но полезно для понимания границ)
-const frame = this.add.rectangle(0, 0, previewW, previewH);
-frame.setStrokeStyle(2, 0xF2DC9B, 0.35);
-previewBox.add(frame);
-
-
-// ✅ GeometryMask работает в мировых координатах,
-// поэтому маску надо создавать в world-позиции previewBox
-const previewWorldX = (W / 2) + rightColX;
-const previewWorldY = (H / 2) + previewTopY;
-
-const maskGfx = this.make.graphics({ x: previewWorldX, y: previewWorldY, add: false });
-maskGfx.fillStyle(0xffffff, 1);
-maskGfx.fillRect(-previewW / 2, -previewH / 2, previewW, previewH);
-
-const previewMask = maskGfx.createGeometryMask();
-
-content.__themeMaskGfx = maskGfx;
-content.__themePreviewMask = previewMask;
-
-
-
-
-
-// ✅ Preview texture loader (batch, no multiple load.start)
-const useHD = !!this.game.registry.get('useHDTextures');
-const suffix = useHD ? '@2x' : '';
-const hdTag  = useHD ? '_hd' : '';
-
-const buildPreviewKey = (type, num, fileBase, extra = '') =>
-  `preview_${type}_${num}${hdTag}${extra ? '_' + extra : ''}`;
-
-const buildUrl = (type, num, fileBase) =>
-  `assets/${type}/${num}/${fileBase}${suffix}.png`;
-
-// 🔒 сериализуем загрузку превью, чтобы не было гонок внутри loader
-let previewLoadChain = Promise.resolve();
-
-/**
- * Загружает пачку текстур одним this.load.start()
- * items: [{ key, url }]
- */
-const loadPreviewBatch = (items) => {
-  // оставляем только отсутствующие
-  const missing = items.filter(it => it && it.key && it.url && !this.textures.exists(it.key));
-  if (!missing.length) return Promise.resolve();
-
-  // Важно: Phaser loader один на сцену — делаем очередь
-  previewLoadChain = previewLoadChain.then(() => new Promise((resolve) => {
-    // добавляем только missing
-    missing.forEach(({ key, url }) => {
-      // на всякий случай: если уже добавлен/есть — пропускаем
-      if (!this.textures.exists(key)) this.load.image(key, url);
+  const selected = { ...(selectedOverride || this.getThemeConfig()) };
+  const categories = [
+    { key: 'back', title: 'Рубашки', folder: 'back_card', file: 'back_card02' },
+    { key: 'cards', title: 'Карты', folder: 'cards', file: window.ALL_CARD_KEYS?.[0] || 'qd' },
+    { key: 'bg', title: 'Фоны', folder: 'bg', file: 'bg_menu' },
+    { key: 'button', title: 'Кнопки', folder: 'button', file: 'button01' }
+  ];
+  categories.forEach(({key}) => {
+    if (packs[key]?.length && !packs[key].includes(selected[key])) selected[key] = packs[key][0];
+  });
+  const width = Math.min(W - 20, 560), height = Math.min(H - 20, 720);
+  const left = (W - width) / 2, top = (H - height) / 2;
+  const root = this.add.container(0, 0).setDepth(3000);
+  const add = object => { root.add(object); return object; };
+  const text = (x, y, value, size = 16, color = '#f3e5bf') => add(this.add.text(x, y, value, {
+    fontFamily: 'Arial, sans-serif', fontSize: size + 'px', color,
+    resolution: Math.min(3, Math.max(2, window.devicePixelRatio || 1)), align: 'center'
+  }).setOrigin(0.5));
+  add(this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.78).setInteractive());
+  add(this.add.rectangle(W / 2, H / 2, width, height, 0x172b2c, 1).setStrokeStyle(1, 0xb9a36c));
+  text(W / 2, top + 29, 'Оформление', 24);
+  text(W / 2, top + 56, 'Выберите раздел и посмотрите варианты', width < 350 ? 12 : 14, '#bdc9c5');
+  const button = (x, y, w, h, label, action, primary = false) => {
+    const bg = add(this.add.rectangle(x, y, w, h, primary ? 0xd7bc7f : 0x294344)
+      .setStrokeStyle(1, primary ? 0xf3dc9e : 0x657c76).setInteractive({ useHandCursor: true }));
+    const caption = text(x, y, label, 15, primary ? '#172b2c' : '#f3e5bf');
+    bg.on('pointerup', () => { if (!closed) action(); });
+    return { bg, caption };
+  };
+  let closed = false, token = 0, category = categories[0], loadChain = Promise.resolve();
+  const close = () => {
+    if (closed) return;
+    closed = true; token++;
+    this._themeSelectorOpen = false;
+    this.events.off('shutdown', close);
+    this.game.events.off('debounced-resize', close);
+    root.destroy(true);
+  };
+  this.events.once('shutdown', close);
+  this.game.events.on('debounced-resize', close);
+  const tabWidth = (width - 42) / 2;
+  const tabs = categories.map((item, index) => button(
+    left + 16 + tabWidth / 2 + (index % 2) * (tabWidth + 10),
+    top + 98 + Math.floor(index / 2) * 48,
+    tabWidth, 40, item.title, () => { category = item; refresh(); }
+  ));
+  const previewTop = top + 180, previewBottom = top + height - 150;
+  const previewHeight = Math.max(40, previewBottom - previewTop);
+  const previewWidth = width - 36;
+  add(this.add.rectangle(W / 2, previewTop + previewHeight / 2, previewWidth, previewHeight, 0x0e1e20)
+    .setStrokeStyle(1, 0x47615c));
+  const preview = add(this.add.image(W / 2, previewTop + previewHeight / 2, 'back').setVisible(false));
+  const loading = text(W / 2, previewTop + previewHeight / 2, 'Загрузка…', 16);
+  const variant = text(W / 2, top + height - 119, '', 16);
+  const hint = text(W / 2, top + height - 82, '', width < 350 ? 12 : 14, '#bdc9c5');
+  const change = delta => {
+    const options = packs[category.key] || [];
+    if (options.length < 2) return;
+    selected[category.key] = options[(options.indexOf(selected[category.key]) + delta + options.length) % options.length];
+    refresh();
+  };
+  const previous = button(left + 42, top + height - 119, 48, 42, '‹', () => change(-1));
+  const next = button(left + width - 42, top + height - 119, 48, 42, '›', () => change(1));
+  const footerWidth = (width - 42) / 2;
+  button(left + 16 + footerWidth / 2, top + height - 35, footerWidth, 44, 'Отмена', close);
+  button(left + width - 16 - footerWidth / 2, top + height - 35, footerWidth, 44, 'Применить', () => {
+    this.setThemeConfig(selected);
+    close();
+    this.scene.start('PreloadScene');
+  }, true);
+  const suffix = this.game.registry.get('useHDTextures') ? '@2x' : '';
+  const refresh = async () => {
+    const ownToken = ++token;
+    const options = packs[category.key] || [];
+    tabs.forEach((tab, index) => {
+      const active = categories[index] === category;
+      tab.bg.setFillStyle(active ? 0xd7bc7f : 0x294344);
+      tab.caption.setColor(active ? '#172b2c' : '#f3e5bf');
     });
-
-    // Ждём завершения всей пачки (успех/ошибка — всё равно завершаем)
-    const onComplete = () => {
-      this.load.off('complete', onComplete);
-      this.load.off('loaderror', onError);
-      resolve();
-    };
-
-    const onError = () => {
-      // ошибки отдельных файлов не должны ломать промис
-      // просто дождёмся 'complete'
-    };
-
-    this.load.once('complete', onComplete);
-    this.load.on('loaderror', onError);
-
-    this.load.start();
-  }));
-
-  return previewLoadChain;
-};
-
-
-// ✅ Preview area (right side or center depending on mobile)
-const preview = {
-  bg: null,
-  button: null,
-  back: null,
-  card: null
-};
-
-
-
-
-
-
-// ✅ Превью справа: рубашка + лицевая карта (крупно, вертикально)
-const cardW = isMobile ? 95 : 120;
-const cardH = isMobile ? 130 : 165;
-
-const rightCenterY = 0;            // центр previewBox
-const gap = isMobile ? 12 : 16;
-
-preview.back = this.add.image(0, rightCenterY - (cardH/2 + gap/2), 'back')
-  .setDisplaySize(cardW, cardH)
-  .setOrigin(0.5)
-  .setMask(previewMask);
-previewBox.add(preview.back);
-
-const anyCardKey = (window.ALL_CARD_KEYS && window.ALL_CARD_KEYS[0]) ? window.ALL_CARD_KEYS[0] : null;
-const cardFallbackKey = (anyCardKey && this.textures.exists(anyCardKey)) ? anyCardKey : 'back';
-
-preview.card = this.add.image(0, rightCenterY + (cardH/2 + gap/2), cardFallbackKey)
-  .setDisplaySize(cardW, cardH)
-  .setOrigin(0.5)
-  .setMask(previewMask);
-previewBox.add(preview.card);
-
-
-let previewUpdateToken = 0;
-
-let applyBtn = null;
-let cancelBtn = null;
-
-const applyButtonSkinToAllOptionButtons = async () => {
-  const btnKey  = buildPreviewKey('button', selected.button, 'button01');
-  await loadPreviewBatch([{ key: btnKey, url: buildUrl('button', selected.button, 'button01') }]);
-
-  // все кнопки во всех рядах получают один и тот же skin кнопки
-  Object.keys(rowButtons).forEach((k) => {
-    (rowButtons[k] || []).forEach((b) => {
-if (b?.bg && this.textures.exists(btnKey)) {
-  b.bg.setTexture(btnKey);
-  b.bg.setDisplaySize(optW, optH);     // ✅ ключевой фикс масштаба
-  b.bg.clearTint?.();
-}
-
+    const enabled = options.length > 1;
+    [previous, next].forEach(control => {
+      control.bg.setAlpha(enabled ? 1 : 0.35);
+      control.caption.setAlpha(enabled ? 1 : 0.35);
     });
-  });
-};
-
-
-
-const updatePreview = async () => {
-  const myToken = ++previewUpdateToken;
-
-  // Собираем keys/urls для всех превью разом
-  const bgKey   = buildPreviewKey('bg', selected.bg, 'bg_menu');
-  const btnKey  = buildPreviewKey('button', selected.button, 'button01');
-  const backKey = buildPreviewKey('back_card', selected.back, 'back_card02');
-
-  // карта-превью: берём первую карту из ALL_CARD_KEYS
-  const firstCard = (window.ALL_CARD_KEYS && window.ALL_CARD_KEYS[0]) ? window.ALL_CARD_KEYS[0] : null;
-  const cardKey = firstCard ? buildPreviewKey('cards', selected.cards, firstCard, firstCard) : null;
-
-  const batch = [
-    { key: bgKey,   url: buildUrl('bg',        selected.bg,   'bg_menu') },
-    { key: btnKey,  url: buildUrl('button',    selected.button,'button01') },
-    { key: backKey, url: buildUrl('back_card', selected.back, 'back_card02') },
-    firstCard ? { key: cardKey, url: buildUrl('cards', selected.cards, firstCard) } : null
-  ].filter(Boolean);
-
-  await loadPreviewBatch(batch);
-
-  // 🔒 защита от устаревших async-обновлений
-  if (myToken !== previewUpdateToken) return;
-
-  // ✅ Применяем выбранный стиль кнопки к нижним кнопкам
-if (this.textures.exists(btnKey)) {
-if (applyBtn?.bg) {
-  applyBtn.bg.setTexture(btnKey);
-  applyBtn.bg.setDisplaySize(130, 44);   // ✅ фикс размеров
-  applyBtn.bg.clearTint?.();
-}
-if (cancelBtn?.bg) {
-  cancelBtn.bg.setTexture(btnKey);
-  cancelBtn.bg.setDisplaySize(130, 44);  // ✅ фикс размеров
-  cancelBtn.bg.clearTint?.();
-}
-
-}
-
-// ✅ Применяем стиль кнопок ко всем кнопкам выбора
-await applyButtonSkinToAllOptionButtons();
-if (myToken !== previewUpdateToken) return;
-
-  if (bgPreviewImage && this.textures.exists(bgKey)) {
-  bgPreviewImage.setTexture(bgKey);
-  bgPreviewImage.setDisplaySize(modalW, modalH);
-}
-
-
-
-
-if (preview.back && this.textures.exists(backKey)) {
-  preview.back.setTexture(backKey);
-  preview.back.setMask(previewMask);
-}
-
-if (preview.card && cardKey && this.textures.exists(cardKey)) {
-  preview.card.setTexture(cardKey);
-  preview.card.setMask(previewMask);
-}
-
-};
-
-
-
-const makeRow = (label, key, y) => {
-  const COLOR_NORMAL = '#243540';
-const COLOR_HOVER  = '#FFFFFF';
-const COLOR_ACTIVE = '#F2DC9B';
-
-  const t = this.add.text(leftColX, y, label, {
-    fontFamily: 'Arial',
-    fontSize: '14px',
-    color: '#E8E8E8'
-  }).setOrigin(0, 0.5);
-
-  content.add(t);
-
-  const options = packs[key] || [];
-const startX = rowsBtnX;
-
-
-
-
-
-rowButtons[key] = [];
-
-
-  // ✅ Если нет ни одной папки/пака — показываем "нет"
-  if (!options.length) {
-    const none = this.add.text(startX, y, 'нет вариантов', {
-      fontFamily: 'Arial',
-      fontSize: '14px',
-      color: '#95A5A6'
-    }).setOrigin(0, 0.5);
-    content.add(none);
-    return;
-  }
-
-  // ✅ Если текущий selected[key] не существует — ставим первый доступный
-  if (!options.includes(selected[key])) {
-    selected[key] = options[0];
-  }
-
-  const refreshRowActive = () => {
-  const arr = rowButtons[key] || [];
-  arr.forEach((b) => {
-    const active = (b.__num === selected[key]);
-
-    // если makeImageButton поддерживает setColors — используем
-    if (typeof b.setColors === 'function') {
-      b.setColors(active ? '#243540' : '#F2DC9B');
-    }
-
-if (b.bg) {
-  if (b.bg.clearTint) b.bg.clearTint();
-  b.bg.setAlpha(active ? 1 : 0.9);
-}
-if (b.label && b.label.setColor) {
-  b.label.setColor(active ? COLOR_ACTIVE : COLOR_NORMAL);
-}
-
-
-
-    // если есть label — подправим цвет (не обязательно)
-    if (b.label && typeof b.label.setColor === 'function') {
-      b.label.setColor(active ? '#F2DC9B' : '#243540');
-    }
-  });
-};
-
-
-  options.forEach((num, idx) => {
-    const isActive = selected[key] === num;
-
-    const btn = window.makeImageButton(
-       this,
-  startX + idx * stepX,
-  y,
-  optW, optH,
-  String(num),
-      () => {
-  selected[key] = num;
-
-  //overlay.destroy(); modal.destroy(); title.destroy(); content.destroy();
-  //applyBtn.destroy(); cancelBtn.destroy();
-  //this.showThemeSelector(selected); // ✅ сохраняем выбор при перерисовке
-
-refreshRowActive(); // ✅ мгновенная подсветка кнопок ряда
-  updatePreview();    // ✅ мгновенное обновление превью
-
-},
-
-      { color: isActive ? '#243540' : '#F2DC9B' }
-    );
-
-const firstCard = (window.ALL_CARD_KEYS && window.ALL_CARD_KEYS[0]) ? window.ALL_CARD_KEYS[0] : null;
-
-let type, fileBase, extra;
-if (key === 'bg') {
-  type = 'bg'; fileBase = 'bg_menu';
-} else if (key === 'button') {
-  type = 'button'; fileBase = 'button01';
-} else if (key === 'back') {
-  type = 'back_card'; fileBase = 'back_card02';
-} else if (key === 'cards') {
-  type = 'cards'; fileBase = firstCard || 'qd';
-  extra = fileBase; // чтобы ключи карт не конфликтовали
-}
-
-const previewKey = buildPreviewKey(type, num, fileBase, extra);
-
-// loadPreviewBatch([{ key: previewKey, url: buildUrl(type, num, fileBase) }]).then(() => {
-//   if (btn.bg && this.textures.exists(previewKey)) {
-//     btn.bg.setTexture(previewKey);
-//     // важно: НЕ tint'ить текстуры
-//     if (btn.bg.clearTint) btn.bg.clearTint();
-//   }
-// });
-
-
-
-    btn.__num = num;               // запоминаем номер варианта
-rowButtons[key].push(btn);     // складываем в ряд
-
-// --- Hover подсветка цифр ---
-if (btn.zone && btn.label) {
-  btn.zone.on('pointerover', () => {
-    // если кнопка НЕ активная — подсвечиваем hover-цветом
-    if (btn.__num !== selected[key]) {
-      btn.label.setColor(COLOR_HOVER);
-    }
-  });
-
-  btn.zone.on('pointerout', () => {
-    // возвращаем цвет в зависимости от active / normal
-    btn.label.setColor(
-      btn.__num === selected[key]
-        ? COLOR_ACTIVE
-        : COLOR_NORMAL
-    );
-  });
-}
-
-
-    btn.setDepth(3003);
-    content.add(btn);
-
-    
-
-
-
-
-
-  });
-    refreshRowActive();
-  applyButtonSkinToAllOptionButtons(); 
-};
-
-
- // 4 строки
-// 4 строки — всегда стартуем ниже превью, иначе оно залезает на кнопки
-const rowsStartY = -modalH/2 + (isMobile ? 165 : 160);
-const rowsGap    = isMobile ? 66 : 56;
-
-
-
-
-makeRow('Рубашка', 'back',   rowsStartY + rowsGap * 0);
-makeRow('Фон',     'bg',     rowsStartY + rowsGap * 1);
-makeRow('Карты',   'cards',  rowsStartY + rowsGap * 2);
-makeRow('Кнопка',  'button', rowsStartY + rowsGap * 3);
-
-
-
-  updatePreview();
-
-
-  // Кнопки внизу
-  applyBtn = window.makeImageButton(
-    this,
-    W/2 - 70,
-    H/2 + modalH/2 - 50,
-    130, 44,
-    'Применить',
-    () => {
-      this.setThemeConfig(selected);
-
-      try { content.__themeMaskGfx?.destroy?.(); } catch {}
-
-
-      // Самый надежный способ: перезапуск прелоада (перегрузит текстуры)
-      clickBlocker.destroy();
-      overlay.destroy(); modal.destroy(); title.destroy(); content.destroy();
-      bgPreviewImage.destroy();
-      applyBtn.destroy(); cancelBtn.destroy();
-
-      this.scene.start('PreloadScene');
-    }
-  );
-  applyBtn.setDepth(3003);
-
- cancelBtn = window.makeImageButton(
-    this,
-    W/2 + 70,
-    H/2 + modalH/2 - 50,
-    130, 44,
-    'Закрыть',
-    () => {
-      try { content.__themeMaskGfx?.destroy?.(); } catch {}
-      clickBlocker.destroy();
-      overlay.destroy(); modal.destroy(); title.destroy(); content.destroy();
-      bgPreviewImage.destroy();
-      applyBtn.destroy(); cancelBtn.destroy();
-    }
-  );
-  cancelBtn.setDepth(3003);
+    variant.setText(options.length ? `Стиль ${options.indexOf(selected[category.key]) + 1} из ${options.length}` : 'Нет вариантов');
+    hint.setText(enabled ? 'Листайте стрелками · выбор сохранится по «Применить»' : 'В этом разделе пока один вариант');
+    if (hint.width > width - 24) hint.setFontSize(11);
+    preview.setVisible(false);
+    loading.setText(options.length ? 'Загрузка…' : 'Оформление недоступно').setVisible(true);
+    if (!options.length) return;
+    const key = `theme_picker_${category.key}_${selected[category.key]}${suffix}`;
+    const url = `assets/${category.folder}/${selected[category.key]}/${category.file}${suffix}.png`;
+    loadChain = loadChain.then(() => new Promise(resolve => {
+      if (closed || this.textures.exists(key)) { resolve(); return; }
+      const start = () => {
+        if (closed) { resolve(); return; }
+        this.load.image(key, url);
+        this.load.once('complete', resolve);
+        this.load.start();
+      };
+      if (this.load.isLoading()) this.load.once('complete', start);
+      else start();
+    }));
+    await loadChain;
+    if (closed || ownToken !== token) return;
+    if (!this.textures.exists(key)) { loading.setText('Не удалось загрузить вариант'); return; }
+    preview.setTexture(key);
+    const source = this.textures.get(key).getSourceImage();
+    const scale = Math.min((previewWidth - 20) / source.width, (previewHeight - 16) / source.height);
+    preview.setDisplaySize(source.width * scale, source.height * scale).setVisible(true);
+    loading.setVisible(false);
+  };
+  refresh();
 }
 
     showInstructions() {
@@ -1308,6 +885,7 @@ makeRow('Кнопка',  'button', rowsStartY + rowsGap * 3);
     H / 2 - modalH / 2 + 28,
     '📘 Как играть',
     {
+      resolution: Math.min(3, Math.max(2, window.devicePixelRatio || 1)),
       fontFamily: 'BoldPixels, Arial',
       fontSize: '20px',
       color: '#F2DC9B',
@@ -1330,6 +908,7 @@ makeRow('Кнопка',  'button', rowsStartY + rowsGap * 3);
       'Чем лучше результат — тем больше звёзд'
     ].join('\n'),
     {
+      resolution: Math.min(3, Math.max(2, window.devicePixelRatio || 1)),
       fontFamily: 'Arial',
       fontSize: '14px',
       color: '#E8E8E8',
@@ -1511,7 +1090,8 @@ if (isMobile) {
 
 
     // Корректный номер страницы
-    const PER_PAGE = 9; // 3×3
+    const compactPhone = W < 600 && H > W;
+    const PER_PAGE = compactPhone ? 6 : 9;
     const maxPage = Math.max(0, Math.ceil(window.LEVELS.length / PER_PAGE) - 1);
     this.levelPage = Math.max(0, Math.min(page, maxPage));
 
@@ -1536,7 +1116,7 @@ if (isMobile) {
     console.log('Creating menu content...');
 
     // Адаптивная сетка
-    const COLS = 3;
+    const COLS = compactPhone ? 2 : 3;
     const ROWS = 3;
     const PAGES = Math.max(1, Math.ceil(window.LEVELS.length / PER_PAGE));
 
@@ -1639,12 +1219,12 @@ if (stats.completedLevels > 0) {
 
 
     // Область для кнопок уровней
-    const topY    = H * (isMobile ? 0.20 : 0.16);
-    const bottomY = H * (isMobile ? 0.75 : 0.79);
+    const topY = Math.max(160, H * 0.18);
+    const bottomY = Math.min(H - 135, topY + (compactPhone ? W * 1.10 : Math.min(W, 900) * 0.58));
     const areaH   = bottomY - topY;
     const areaW   = Math.min(
-      W * (isMobile ? 0.98 : 0.90),
-      isMobile ? W : 1080
+      W * 0.94,
+      H > W ? 760 : 1080
     );
 
     const cellH   = areaH / ROWS;
@@ -1665,51 +1245,30 @@ pageLevels.forEach((lvl, i) => {
   const c = i % COLS;
 
   const x = gridLeft + c * cellW + cellW / 2;
-  let   y = gridTop  + r * cellH + cellH / 2;
-
-  const btnW = Math.min(
-    isMobile ? cellW * 0.92 : 320,
-    cellW * 0.9
-  );
-
-  // исходная высота, как была раньше
-  let btnH = Math.min(
-    isMobile ? cellH * 0.88 : 200,
-    cellH * 0.86
-  );
-
-  // 🔽 только для мобилы уменьшаем высоту и поднимаем низ
-  if (isMobile) {
-    const oldH = btnH;
-    const newH = cellH * 0.70; // поэкспериментируй: 0.65 / 0.60 если ещё тесно
-
-    btnH = newH;
-
-    // поднимаем центр на половину разницы, чтобы верхняя граница осталась на месте
-    const diff = oldH - newH;
-    y -= diff / 2;
-  }
+  const source = this.textures.get('button01').getSourceImage();
+  const metrics = window.getLevelTileMetrics(cellW, cellH, source.width, source.height);
+  const btnW = metrics.width;
+  const btnH = metrics.height;
+  const y = gridTop + r * cellH + (cellH - btnH - metrics.footer) / 2 + btnH / 2;
 
   this.createLevelButton(
     x, y,
     btnW, btnH,
     lvl, levelIndex,
     scaleFactor,
-    progressLevels
+    progressLevels,
+    metrics
   );
 });
 
 
     // Навигация по страницам
-    const yNav = isMobile ? H * 0.83 : H * 0.86;
-    const navYOffset = isMobile ? 0 : 20;   // на десктопе оставляем прежнее смещение вниз
+    const yNav = bottomY + 35;
+    const navYOffset = 0;   // на десктопе оставляем прежнее смещение вниз
 
 
 
-    const navSize = Math.max(
-      isMobile ? 60 : 52,
-      Math.round(H * 0.07 * scaleFactor)
-    );
+    const navSize = Math.min(64, Math.max(44, Math.round(H * 0.07)));
 
     const prevActive = this.levelPage > 0;
     const nextActive = this.levelPage < PAGES - 1;
@@ -1777,7 +1336,7 @@ this.levelButtons.push(nextBtn);
 const achBtn = window.makeImageButton(
   this,
   W / 2,
-  H * 0.95,
+  Math.min(H - 30, bottomY + 96),
   180, 42,
   'Достижения',
   () => this.scene.start('AchievementsScene', { fromPage: this.levelPage }),
@@ -1848,6 +1407,7 @@ this.levelButtons.push(achBtn);
         '4. Контакты\n' +
         'По вопросам: mr.kinder@mail.ru', 
         {
+            resolution: Math.min(3, Math.max(2, window.devicePixelRatio || 1)),
             fontFamily: 'Loreley Antiqua, sans-serif',
             fontSize: Math.max(16, Math.round(H * 0.025)) + 'px',
             color: '#FFFFFF',
@@ -1982,6 +1542,7 @@ updateSingleLevelButton(button, levelIndex, progressLevels) {
     bg.fillRoundedRect(-100, -15, 200, 30, 15);
     
     const text = this.add.text(0, 0, message, {
+      resolution: Math.min(3, Math.max(2, window.devicePixelRatio || 1)),
       fontFamily: 'Loreley Antiqua, sans-serif',
       fontSize: '14px',
       color: '#FFFFFF',
@@ -2031,6 +1592,7 @@ updateSingleLevelButton(button, levelIndex, progressLevels) {
       .setDepth(1001);
 
     const title = this.add.text(W/2, H/2 - modalH/2 + 50, 'Пользовательское соглашение', {
+      resolution: Math.min(3, Math.max(2, window.devicePixelRatio || 1)),
       fontFamily: 'Loreley Antiqua',
       fontSize: '24px',
       color: '#FFFFFF',
@@ -2051,6 +1613,7 @@ updateSingleLevelButton(button, levelIndex, progressLevels) {
 Версия: 04-11-2026`;
 
     const text = this.add.text(W/2, H/2 - 50, agreementText, {
+      resolution: Math.min(3, Math.max(2, window.devicePixelRatio || 1)),
       fontFamily: 'Arial',
       fontSize: '14px',
       color: '#E8E8E8',
@@ -2223,6 +1786,7 @@ showExitConfirmation(previousDialogElements) {
     .setDepth(2001);
 
   const confirmTitle = this.add.text(W/2, H/2 - 50, '⚠️ Подтверждение выхода', {
+    resolution: Math.min(3, Math.max(2, window.devicePixelRatio || 1)),
     fontFamily: 'BoldPixels, Arial',
     fontSize: '20px',
     color: '#E74C3C',
@@ -2231,6 +1795,7 @@ showExitConfirmation(previousDialogElements) {
 
   const confirmText = this.add.text(W/2, H/2, 
     'Без принятия соглашения\nигра недоступна.\n\nВы уверены, что хотите выйти?', {
+    resolution: Math.min(3, Math.max(2, window.devicePixelRatio || 1)),
     fontFamily: 'Arial',
     fontSize: '14px',
     color: '#E8E8E8',
@@ -2291,7 +1856,8 @@ createLevelButton(
   lvl,
   levelIndex,
   scaleFactor = 1.0,
-  progressLevels = null
+  progressLevels = null,
+  metrics = null
 ) {
   // Создаём кнопку без onClick — повесим его ниже, уже на btn.onClick
   const btn = window.makeImageButton(this, x, y, w, h, '', null);
@@ -2302,10 +1868,10 @@ createLevelButton(
     /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
 
   // --- Номер уровня ---
-  const levelBaseSize = this.textManager.getSize('levelNumber');
+  const levelBaseSize = Math.min(this.textManager.getSize('levelNumber'), h * 0.40, w * 0.24);
   const levelOverrides = isMobile
     ? { fontSize: Math.round(levelBaseSize * 0.8) + 'px' } // чуть меньше на мобиле
-    : {};
+    : { fontSize: Math.round(levelBaseSize) + 'px' };
 
   const levelText = this.textManager.createText(
     0,
@@ -2335,8 +1901,9 @@ createLevelButton(
   const levelProgress = levelsData[levelIndex];
 
   // --- ЗВЁЗДЫ ---
-  const starSize = this.textManager.getSize('stars');
-  const starsOffsetY = isMobile ? h * 0.60 : h * 0.52;
+  const starSize = metrics?.starSize || 16;
+  const gap = metrics?.gap || 6;
+  const starsOffsetY = h / 2 + gap + starSize / 2;
   btn.starsContainer = this.add.container(x, y + starsOffsetY).setDepth(btn.depth + 1);
 
   const starSpacing = starSize + 4;
@@ -2347,6 +1914,7 @@ createLevelButton(
     const filled = star <= stars;
 
     const starText = this.add.text(starX, 0, filled ? '♣' : '♧', {
+      resolution: Math.min(3, Math.max(2, window.devicePixelRatio || 1)),
       fontSize: `${starSize}px`,
       color: filled ? '#243540' : '#F2DC9B',
       fontStyle: 'bold'
@@ -2360,7 +1928,8 @@ createLevelButton(
   }
 
   // --- Статистика ---
-const statsOffsetY = isMobile ? h * 0.78 : h * 0.65;
+const statSize = metrics?.statSize || 14;
+const statsOffsetY = h / 2 + gap * 2 + starSize + statSize / 2;
 btn.statsContainer = this.add.container(x, y + statsOffsetY).setDepth(btn.depth + 1);
 
 if (levelProgress && levelProgress.bestTime) {
@@ -2371,10 +1940,7 @@ if (levelProgress && levelProgress.bestTime) {
 
   const statsText = `${this.formatTime(levelProgress.bestTime)} | ${accuracy}%`;
 
-  const statBaseSize = this.textManager.getSize('statValue');
-  const statOverrides = isMobile
-    ? { fontSize: Math.round(statBaseSize * 0.8) + 'px' }
-    : {};
+  const statOverrides = { fontSize: statSize + 'px' };
 
   const statsDisplay = this.textManager.createText(
     0,

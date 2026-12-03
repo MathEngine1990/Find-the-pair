@@ -65,7 +65,7 @@ window.ResponsiveManager = class ResponsiveManager {
       scale: {
         // ✅ FIX #3: FIT для мобильных (стабильный canvas)
 mode: Phaser.Scale.RESIZE, // ✅ Единый режим для всех устройств
-autoCenter: Phaser.Scale.CENTER_BOTH,
+autoCenter: Phaser.Scale.NO_CENTER,
 width: window.innerWidth,   // ✅ Всегда реальный viewport
 height: window.innerHeight  // ✅ Всегда реальный viewport
       },
@@ -130,7 +130,7 @@ height: window.innerHeight  // ✅ Всегда реальный viewport
     const cardW = (availableW - gap * (level.cols - 1)) / level.cols;
     const cardH = (availableH - gap * (level.rows - 1)) / level.rows;
     
-const CARD_ASPECT_RATIO = window.CARD_ASPECT_RATIO;
+const CARD_ASPECT_RATIO = window.CARD_ASPECT_RATIO || 2 / 3;
 
     let finalW, finalH;
     
@@ -145,15 +145,16 @@ if (cardW / cardH > CARD_ASPECT_RATIO) {
     const maxCardW = this.isMobile ? 220 : 250;
     const maxCardH = this.isMobile ? 300 : 320;
     
-    finalW = Math.min(finalW, maxCardW);
-    finalH = Math.min(finalH, maxCardH);
+    const fit = Math.min(1, maxCardW / finalW, maxCardH / finalH);
+    finalW *= fit;
+    finalH *= fit;
     
     return {
       width: Math.floor(finalW),
       height: Math.floor(finalH),
       gap: gap,
-      offsetX: padding * containerWidth,
-      offsetY: padding * containerHeight + (this.isMobile ? this.safeArea.top : 0)
+      offsetX: (containerWidth - (level.cols * Math.floor(finalW) + gap * (level.cols - 1))) / 2,
+      offsetY: (containerHeight - (level.rows * Math.floor(finalH) + gap * (level.rows - 1))) / 2
     };
   }
 };

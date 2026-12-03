@@ -1,3 +1,15 @@
+// Reserve space for progress outside the picture, regardless of the selected theme.
+window.getLevelTileMetrics = function(cellW, cellH, sourceW, sourceH) {
+  const starSize = Math.max(12, Math.min(20, Math.floor(cellH * 0.12)));
+  const statSize = Math.max(11, Math.min(17, Math.floor(cellH * 0.11)));
+  const gap = Math.max(4, Math.min(8, cellH * 0.04));
+  const footer = starSize + statSize + gap * 3;
+  const ratio = sourceW > 0 && sourceH > 0 ? sourceW / sourceH : 2;
+  const width = Math.min(cellW * 0.88, 320, sourceW || 320, Math.max(24, cellH - footer - 10) * ratio);
+  const height = width / ratio;
+  return { width, height, starSize, statSize, gap, footer };
+};
+
 // A single interruptible tween prevents hover/press animations fighting each other.
 window.attachButtonMotion = function(scene, cont, zone, txt, color, hoverColor) {
   let baseX, baseY, hovered = false;
@@ -42,13 +54,14 @@ window.makeImageButton = function(scene, x, y, w, h, label, onClick, opts = {}){
     .setScrollFactor(0);
     
   const txt = scene.add.text(0, 0, label, {
+    resolution: Math.min(3, Math.max(2, window.devicePixelRatio || 1)),
     fontFamily,
     fontSize: `${fs}px`,
     fontStyle: (window.THEME?.buttonStyle || 'bold'),
     color,
     stroke: '#000000',
-    strokeThickness: 2,
-    shadow: { offsetX: 0, offsetY: 2, color: '#000000', blur: 3, fill: true }
+    strokeThickness: 1,
+    shadow: { offsetX: 0, offsetY: 1, color: '#000000', blur: 1, fill: true }
   }).setOrigin(0.5).setScrollFactor(0);
   
   const zone = scene.add.zone(0, 0, w, h)
@@ -92,6 +105,7 @@ window.makeIconButton = function(scene, x, y, size, iconText, onClick, opts = {}
   bg.setStrokeStyle(borderWidth, borderColor, borderAlpha);
   
   const txt = scene.add.text(0, 0, iconText, {
+    resolution: Math.min(3, Math.max(2, window.devicePixelRatio || 1)),
     fontFamily, 
     fontSize: `${ts}px`, 
     fontStyle: (window.THEME?.buttonStyle || 'bold'), 

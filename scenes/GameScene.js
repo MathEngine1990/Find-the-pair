@@ -47,6 +47,7 @@ window.GameScene = class GameScene extends Phaser.Scene {
   }
 
   init(data) {
+  window.LEVELS = window.getLevelsForDevice ? window.getLevelsForDevice() : window.LEVELS;
   // ✅ КРИТИЧНО: Обработка случая, когда передан индекс вместо объекта
   if (typeof data?.level === 'number') {
     console.warn('⚠️ Received level index instead of object, auto-converting');
@@ -228,7 +229,9 @@ console.log('GameScene init:', {
     
     // ✅ КРИТИЧНО: Инициализируем флаги блокировки
     this.canClick = false;
-    this._processingCards = false; // ← ДОБАВЛЕНО: Явная инициализация
+    this._processingCards = false;
+    this._tapQueue = [];
+    this._lastCardTapAt = null;
     this._lastClickTime = 0; // ← ДОБАВЛЕНО: Защита от двойного клика
     
     // Счётчики
@@ -567,7 +570,8 @@ cleanup() {
   
   // ===== 4. ⚠️ КРИТИЧНО: СБРОС ФЛАГОВ БЛОКИРОВКИ =====
   this.canClick = false;
-  this._processingCards = false; // ← 🔧 FIX #1: ДОБАВИТЬ ЭТУ СТРОКУ!
+  this._processingCards = false;
+  this._tapQueue = [];
   this.gameStarted = false;
   this.isMemorizationPhase = false;
   
@@ -710,25 +714,30 @@ setCardTexture(card, textureKey) {
 flipCard(card, textureKey, onComplete, delay = 0) {
   if (!card?.scene || !card.active) return;
   card.setData('isAnimating', true);
-  this.tweens.add({
-    targets: card, scaleX: 0, duration: 130, delay,
+  const closing = this.tweens.add({
+    targets: card, scaleX: 0, duration: 85, delay,
     ease: 'Sine.easeIn',
     onComplete: () => {
       if (!card.scene || !card.active) return;
       this.setCardTexture(card, textureKey);
       const targetScaleX = card.scaleX;
       card.scaleX = 0;
-      this.tweens.add({
-        targets: card, scaleX: targetScaleX, duration: 170,
+      const opening = this.tweens.add({
+        targets: card, scaleX: targetScaleX, duration: 115,
         ease: 'Sine.easeOut',
         onComplete: () => {
           if (!card.scene || !card.active) return;
           card.setData('isAnimating', false);
+          card.setData('flipTween', null);
           if (onComplete) onComplete();
         }
       });
+      card.setData('flipTween', opening);
+      if (opening) opening.timeScale = card.getData('flipSpeed') || 1;
     }
   });
+  card.setData('flipTween', closing);
+  if (closing) closing.timeScale = card.getData('flipSpeed') || 1;
 }
 
 
@@ -885,6 +894,10 @@ this.victoryTitleY = null;
     // Сбрасываем флаги обработки
     this.canClick = false;
     this._processingCards = false;
+    for (const card of this._tapQueue || []) {
+      if (card?.scene && card.active) card.clearTint?.();
+    }
+    this._tapQueue = [];
     
     // Очищаем массив открытых карт
     this.opened = [];
@@ -1002,6 +1015,7 @@ if (minLeftX !== null) {
       y,
       '♣',
       {
+        resolution: Math.min(3, Math.max(2, window.devicePixelRatio || 1)),
         fontFamily: 'Arial, sans-serif',
         fontSize: `${starSize}px`,
         fontStyle: 'bold',
@@ -1122,12 +1136,14 @@ this.timeText = this.textManager.createText(
     
     // ✅ FALLBACK: Используем базовый Phaser.Text
     this.mistakeText = this.add.text(20, hudH/2, 'Ошибок: ' + this.mistakeCount, {
+      resolution: Math.min(3, Math.max(2, window.devicePixelRatio || 1)),
       fontFamily: 'Arial, sans-serif',
       fontSize: Math.min(20, Math.round(H * 0.035)) + 'px',
       color: '#FF6B6B'
     }).setOrigin(0, 0.5).setDepth(6);
     
     this.timeText = this.add.text(W/2, hudH/2, this.formatTime(this.currentTimeSeconds), {
+      resolution: Math.min(3, Math.max(2, window.devicePixelRatio || 1)),
       fontFamily: 'Arial, sans-serif',
       fontSize: Math.min(24, Math.round(H * 0.04)) + 'px',
       color: '#FFFFFF',
@@ -1229,6 +1245,7 @@ requestExitToMenuConfirm(source = 'unknown') {
   const modal = this.add.rectangle(W/2, H/2, modalW, modalH, 0x243540, 0.95).setDepth(2001);
 
   const title = this.add.text(W/2, H/2 - modalH*0.28, 'Выйти в меню?', {
+    resolution: Math.min(3, Math.max(2, window.devicePixelRatio || 1)),
     fontFamily: 'Arial, sans-serif',
     fontSize: Math.max(18, Math.round(H * 0.028)) + 'px',
     color: '#F2DC9B',
@@ -1237,6 +1254,7 @@ requestExitToMenuConfirm(source = 'unknown') {
 
   const text = this.add.text(W/2, H/2 - modalH*0.05,
     'Прогресс уровня не сохранится.\nТочно выйти?', {
+    resolution: Math.min(3, Math.max(2, window.devicePixelRatio || 1)),
     fontFamily: 'Arial, sans-serif',
     fontSize: Math.max(14, Math.round(H * 0.020)) + 'px',
     color: '#E8E8E8',
@@ -1461,8 +1479,9 @@ createCardLayout(deck) {
       
       const isMobile = W < 768 || availableH < 600;
       if (!isMobile) {
-        cardW = Math.min(cardW, W * 0.18);
-        cardH = Math.min(cardH, availableH * 0.25);
+        const fit = Math.min(1, W * 0.18 / cardW, availableH * 0.25 / cardH);
+        cardW *= fit;
+        cardH *= fit;
       }
       
       return {
@@ -1527,6 +1546,7 @@ this.baseCardSize = { width: cardParams.cardW, height: cardParams.cardH };
     this.cardsContainer.destroy(true);
   }
   
+  this._layoutViewport = { width: W, height: availableH };
   this.cardsContainer = this.add.container(0, hudH);
   this.cards = []; // ← ДОБАВИТЬ: Очистка массива карт
   
@@ -1616,23 +1636,12 @@ handleResize(gameSize) {
   
   // ✅ FIX #4: Масштабируем контейнер вместо пересоздания layout
   if (this.gameState.gameStarted || this.gameState.isMemorizationPhase) {
-    // Сохраняем aspect ratio контейнера
-    const containerW = this.cardsContainer.getBounds().width;
-    const containerH = this.cardsContainer.getBounds().height;
+    const base = this._layoutViewport || { width: W, height: H - currentHudH };
     const availableH = H - currentHudH;
-    
-    // Вычисляем scale (fit to screen)
-    const scaleX = W / containerW;
-    const scaleY = availableH / containerH;
-    const scale = Math.min(scaleX, scaleY, 1); // Не увеличиваем больше 1
-    
+    const scale = Math.min(W / base.width, availableH / base.height);
     this.cardsContainer.setScale(scale);
-    
-    // Центрируем по горизонтали
-    const scaledW = containerW * scale;
-    this.cardsContainer.x = (W - scaledW) / 2;
-    
-    console.log(`✅ Container repositioned: y=${currentHudH}, scale=${scale.toFixed(2)}`);
+    this.cardsContainer.x = (W - base.width * scale) / 2;
+    this.cardsContainer.y = currentHudH + (availableH - base.height * scale) / 2;
   } else {
     // Если игра ещё не началась - пересоздаём layout
     this.createCardLayout(this.gameState.deck);
@@ -1766,36 +1775,54 @@ onCardClick(card, event) {
     if (event.stopPropagation) event.stopPropagation();
   }
   
-  // Тройная защита от race conditions
-  if (!this.canClick || this._processingCards) return;
+  if (!card?.scene || !card.active || this._winStarted) return;
   if (card.getData('opened') || card.getData('matched')) return;
   if (card.getData('isAnimating')) return;
-  
+  if (!this.canClick) return;
   const now = Date.now();
-  if (this._lastClickTime && now - this._lastClickTime < 50) return; // ← ИСПРАВЛЕНО: было 300
-  
-  // Помечаем карту как анимирующуюся
-  card.setData('isAnimating', true);
-  this._lastClickTime = now;
-  this._processingCards = true;
-  
+  const interval = this._lastCardTapAt == null ? Infinity : now - this._lastCardTapAt;
+  this._lastCardTapAt = now;
+  const speed = interval < 140 ? 2.5 : interval < 280 ? 1.6 : 1;
+  card.setData('flipSpeed', speed);
+  if (speed > 1) {
+    for (const moving of this.cards) {
+      if (!moving.getData('isAnimating')) continue;
+      const boosted = Math.max(speed, moving.getData('flipSpeed') || 1);
+      moving.setData('flipSpeed', boosted);
+      const tween = moving.getData('flipTween');
+      if (tween) tween.timeScale = boosted;
+    }
+  }
+  card.setData('opened', true);
+  this.opened.push(card);
+  this._processingCards = false;
+  // Each pair owns its animations. Later taps never wait in a queue.
+  if (this.opened.length === 2) {
+    const pair = this.opened;
+    this.opened = [];
+    const finish = () => {
+      if (pair.every(item => item.scene && item.active && !item.getData('isAnimating'))) {
+        this.checkPair(pair);
+      }
+    };
+    // The first card may still be turning; its completion checks this pair too.
+    pair.forEach(item => item.setData('pairReady', finish));
+  }
   this.flipCard(card, card.getData('key'), () => {
-    card.setData('opened', true);
-    this.opened.push(card);
-    this._processingCards = false;
-    if (this.opened.length === 2) this.checkPair();
+    const ready = card.getData('pairReady');
+    if (ready) ready();
   });
 }
 
 
-checkPair() {
-  if (this.opened.length !== 2) return;
-  
-  const [card1, card2] = this.opened;
+checkPair(pair = this.opened) {
+  if (pair.length !== 2) return;
+  const [card1, card2] = pair;
+  pair.forEach(card => card.setData('pairReady', null));
+  if (pair === this.opened) this.opened = [];
   this.gameMetrics.attempts++;
   
-  // Блокируем новые клики во время проверки
-  this.canClick = false;
+  // Only these two cards are busy; other cards remain responsive.
   
   // Проверяем совпадение
   if (card1.getData('key') === card2.getData('key')) {
@@ -1816,8 +1843,7 @@ checkPair() {
       ease: 'Sine.easeOut'
     });
     
-    // Очищаем массив открытых
-    this.opened = [];
+    // A newer pair may already be opening; leave its selection intact.
     
     // Разблокируем клики
     this._processingCards = false;
@@ -1832,6 +1858,7 @@ checkPair() {
     // Проверяем победу
     const allMatched = this.cards.every(card => card.getData('matched'));
     if (allMatched) {
+      this._tapQueue = [];
       this.showWin();
     }
     
@@ -1858,19 +1885,10 @@ if (this.starState && this.starState.errorsOk) {
       this.mistakeText.setText('Ошибок: ' + this.mistakeCount);
     }
 
-    // Keep input locked until BOTH cards have finished closing.
-    this.time.delayedCall(400, () => {
-      let remaining = 2;
-      const closed = () => {
-        if (--remaining !== 0) return;
-        this.opened = [];
-        this._processingCards = false;
-        this.canClick = true;
-      };
+    this.time.delayedCall(180, () => {
       [card1, card2].forEach(card => {
         this.flipCard(card, 'back', () => {
           card.setData('opened', false);
-          closed();
         });
       });
     });
@@ -2668,6 +2686,7 @@ showNewAchievements(achievements) {
       // Очки
       const pointsSize = this.textManager.getSize('achievementTitle');
       const points = this.add.text(140, 0, `+${achievement.points}`, {
+        resolution: Math.min(3, Math.max(2, window.devicePixelRatio || 1)),
         fontFamily: window.THEME.font,
         fontSize: pointsSize + 'px',
         color: '#27AE60',
@@ -2784,6 +2803,7 @@ showNewAchievements(achievements) {
     // Текст с количеством звёзд
     const starsText = `${stars}/3 ♣`;
     const starsLabel = this.add.text(x, y + 35, starsText, {
+      resolution: Math.min(3, Math.max(2, window.devicePixelRatio || 1)),
       fontFamily: 'Arial, sans-serif',
       fontSize: '18px',
       color: '#F2DC9B',

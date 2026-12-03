@@ -38,7 +38,8 @@ window.isMobileDevice = function () {
 };
 
 window.getLevelsForDevice = function () {
-  const isMobile = window.isMobileDevice();
+  // Layout follows the actual viewport, including tablets and device emulation.
+  const isMobile = window.innerHeight > window.innerWidth;
   return window.LEVELS_BASE.map(l => ({
     label: l.label,
     cols: (isMobile ? l.mobile.cols : l.desktop.cols),

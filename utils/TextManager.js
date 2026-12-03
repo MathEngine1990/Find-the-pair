@@ -18,7 +18,7 @@ updateDimensions() {
 
   this.W = newW;
   this.H = newH;
-  this.DPR = Math.min(window.devicePixelRatio || 1, 2);
+  this.DPR = Math.min(3, Math.max(2, window.devicePixelRatio || 1));
   this.isMobile = this.W < 768 || this.H < 600;
   this.isPortrait = this.H > this.W;
   this.baseSize = Math.min(this.W, this.H);
@@ -94,6 +94,7 @@ updateDimensions() {
     const preset = TEXT_PRESETS[type] || TEXT_PRESETS.default;
     
     return {
+      resolution: this.DPR,
       fontFamily:   preset.font || window.THEME?.font || 'Loreley Antiqua',
       fontSize: this.getSize(type) + 'px',
       color: preset.color || '#C4451A',
@@ -113,6 +114,7 @@ updateDimensions() {
     const preset = TEXT_PRESETS[type] || TEXT_PRESETS.default;
     
     return {
+      resolution: this.DPR,
       fontFamily:   preset.font || window.THEME?.font || 'Loreley Antiqua',
       fontSize: this.getSize(type) + 'px',
       color: preset.color || '#C4451A',
